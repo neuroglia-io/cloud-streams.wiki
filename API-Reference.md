@@ -5,10 +5,10 @@
 | Name | Type | Required | Description |
 | ---- |:----:|:--------:| ----------- |
 | metadata | [ResourceMetadata](#resource-metadata) | `yes` | Describes the gateway. |
-| spec | [GatewaySpec](#gateway-spec) | `yes` | The desired state of the gateway. |
-| status | [GatewayStatus](#gateway-status) | `no` | The actual status of the gateway. |
+| spec | [GatewaySpec](#spec) | `yes` | The desired state of the gateway. |
+| status | [GatewayStatus](#status) | `no` | The actual status of the gateway. |
 
-### Gateway Spec
+### Spec
 
 | Name | Type | Required | Description |
 | ---- |:----:|:--------:| ----------- |
@@ -18,7 +18,7 @@
 | events | [CloudEventIngestionConfiguration[]](#cloud-event-ingestion-configuration) | `no` | A list containing event-specific ingestion configurations. |
 | service | [ServiceConfiguration](#service-configuration) | `no` | An object used to configure the gateway service, if any. |
 
-### Gateway Status
+### Status
 
 | Name | Type | Required | Description |
 | ---- |:----:|:--------:| ----------- |
