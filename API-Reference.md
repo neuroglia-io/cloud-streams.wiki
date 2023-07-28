@@ -41,8 +41,120 @@ Describes and configures a cloud event gateway, which is a service reponsible fo
     "creationTimestamp": "2023-07-28T10:07:33.3367152+00:00",
     "generation": 1,
     "resourceVersion": "D6B40743"
+  },
+  "spec": {
+    "authorization": {
+      "decisionStrategy": "consensus",
+      "rules": [
+        {
+          "type": "attribute",
+          "effect": "authorize",
+          "attributeName": "source",
+          "attributeValue": "https:\\/\\/(.*).cloud-streams.io\\/(.*)"
+        }
+      ]
+    },
+    "validation": {
+      "skip": false,
+      "validationStrategy": "fail",
+      "dataSchema": {
+        "required": true,
+        "autoGenerate": false
+      }
+    },
+    "sources": [
+      {
+        "uri": "https://cloud-streams.io/",
+        "validation": {
+          "skip": true
+        }
+      }
+    ],
+    "events": [
+      {
+        "source": "https:\\/\\/(.*).cloud-streams.io\\/(.*)",
+        "type": ".*",
+        "metadata": {
+          "properties": [
+            {
+              "name": "$correlationId",
+              "strategy": "attribute",
+              "attribute": {
+                "name": "subject"
+              }
+            },
+            {
+              "name": "$causationId",
+              "strategy": "expression",
+              "expression": "${ .data.causedById }"
+            }
+          ]
+        }
+      }
+    ],
+    "service": {
+      "uri": "gateway.cloud-streams",
+      "healthChecks": {
+        "request": {
+          "method": "GET",
+          "path": "/healthz"
+        }
+      },
+      "interval": "PT15S"
+    }
   }
 }
+```
+</details>
+
+<details>
+  <summary>YAML</summary>
+
+```yaml
+apiVersion: cloud-streams.io/v1
+kind: Broker
+metadata:
+  name: broker
+  creationTimestamp: '2023-07-28T10:07:33.3367152+00:00'
+  generation: 1
+  resourceVersion: D6B40743
+spec:
+  authorization:
+    decisionStrategy: consensus
+    rules:
+    - type: attribute
+      effect: authorize
+      attributeName: source
+      attributeValue: https:\/\/(.*).cloud-streams.io\/(.*)
+  validation:
+    skip: false
+    validationStrategy: fail
+    dataSchema:
+      required: true
+      autoGenerate: false
+  sources:
+  - uri: https://cloud-streams.io/
+    validation:
+      skip: true
+  events:
+  - source: https:\/\/(.*).cloud-streams.io\/(.*)
+    type: .*
+    metadata:
+      properties:
+        - name: $correlationId
+          strategy: attribute
+          attribute:
+            name: subject
+        - name: $causationId
+          strategy: expression
+          expression: '${ .data.causedById }'
+  service:
+    uri: gateway.cloud-streams
+    healthChecks:
+      request:
+        method: GET
+        path: /healthz
+    interval: PT15S
 ```
 </details>
 
