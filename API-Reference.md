@@ -2,6 +2,8 @@
 
 ## Gateway
 
+Describes and configures a cloud event gateway, which is a service reponsible for authorizing, validating and persisting inbound events.
+
 | Name | Type | Required | Description |
 | ---- |:----:|:--------:| ----------- |
 | metadata | [ResourceMetadata](#resource-metadata) | `yes` | Describes the gateway. |
@@ -24,6 +26,102 @@
 | ---- |:----:|:--------:| ----------- |
 | healthStatus| `string` | `no` | The gateway's health status. |
 | lastHealthCheckAt | `dateTimeOffset` | `no` | The date and time at which the last gateway health check has been performed. | 
+
+### Samples
+
+<details>
+  <summary>JSON</summary>
+
+```json
+{
+  "apiVersion": "cloud-streams.io/v1",
+  "kind": "Broker",
+  "metadata": {
+    "name": "broker",
+    "creationTimestamp": "2023-07-28T10:07:33.3367152+00:00",
+    "generation": 1,
+    "resourceVersion": "D6B40743"
+  }
+}
+```
+</details>
+
+## Broker
+
+Describes and configures a cloud event broker, which is a service that manages subscriptions and streams, filters, mutates and dispatches cloud events to subscribers.
+
+| Name | Type | Required | Description |
+| ---- |:----:|:--------:| ----------- |
+| metadata | [ResourceMetadata](#resource-metadata) | `yes` | Describes the gateway. |
+| spec | [BrokerSpec](#spec-1) | `yes` | The desired state of the gateway. |
+| status | [BrokerStatus](#status-1) | `no` | The actual status of the gateway. |
+
+### Spec
+
+| Name | Type | Required | Description |
+| ---- |:----:|:--------:| ----------- |
+| dispatch | [BrokerDispatchConfiguration](#broker-dispatch-configuration) | `no` | An object used to configure the way the broker should dispatch cloud events. |
+| service | [ServiceConfiguration](#service-configuration) | `no` | An object used to configure the broker service, if any. |
+
+### Status
+
+| Name | Type | Required | Description |
+| ---- |:----:|:--------:| ----------- |
+| healthStatus| `string` | `no` | The broker health status. |
+| lastHealthCheckAt | `dateTimeOffset` | `no` | The date and time at which the last broker health check has been performed. |
+| observedGeneration | `ulong` | `no` | The observed generation of the broker's spec the status describes. Divergence between resource and observed generation values should be handled during a reconciliation loop. |
+| stream | [CloudEventStreamStatus](#cloud-event-stream-status) | `no` | An object used to describe the status of the broker's cloud event stream. |
+
+### Samples
+
+<details>
+  <summary>JSON</summary>
+
+```json
+{
+
+}
+```
+</details>
+
+## Subscription
+
+Describes a cloud event subscription, managed by the broker(s) it has been picked up by.
+
+| Name | Type | Required | Description |
+| ---- |:----:|:--------:| ----------- |
+| metadata | [ResourceMetadata](#resource-metadata) | `yes` | Describes the subscription. |
+| spec | [SubscriptionSpec](#spec-2) | `yes` | The desired state of the subscription. |
+| status | [SubscriptionStatus](#status-2) | `no` | The actual status of the subscription. |
+
+### Spec
+
+| Name | Type | Required | Description |
+| ---- |:----:|:--------:| ----------- |
+| partition | [PartitionReference](#partition-reference) | `no` | An object used to reference the partition to subscribe to, if any.<br>If none has been set, the subscription receives all cloud events, regardless of their source, type or subject. |
+| filter | [CloudEventFilter](#cloud-event-filter) | `no` | An object used to configure how to filter consumed cloud events.<br>Prefer using `partition` whenever possible to reduce processing time for related brokers. |
+| mutation | [CloudEventMutation](#cloud-event-mutation) | `no` | An object used to configure how to mutate consumed cloud events. |
+| stream | [CloudEventStream](#cloud-event-stream) | `no` | An object used to configure the subscription's cloud event stream. |
+| subscriber | [Subscriber](#subscriber) | `yes` | An object used to configure the service to dispatch cloud events consumed by the subscription. |
+### Status
+
+| Name | Type | Required | Description |
+| ---- |:----:|:--------:| ----------- |
+| phase | `string` | `yes` | The status phase of the described subscription.<br>Possible values are:<br>`inactive`: the subscription is inactive because its broker is inactive, or because the later did not pick it up<br>`active`: the subscription is being monitored by its broker |
+| observedGeneration | `ulong` | `no` | The observed generation of the subscription's spec the status describes.<br>Divergence between resource and observed generation values should be handled during a reconciliation loop. | 
+| stream | [CloudEventStreamStatus](#cloud-event-stream-status) | `no` | An object used to describe the status of the subscription's cloud event stream |
+
+### Samples
+
+<details>
+  <summary>JSON</summary>
+
+```json
+{
+
+}
+```
+</details>
 
 # Models
 
@@ -134,3 +232,85 @@
 | path | `string` | `yes` | The path of the HTTP request to perform. |
 | headers | `object` | `no` | The headers of the HTTP request to perform, if any. |
 | body | `object` | `no` | The request's body, if any. |
+
+## Broker Dispatch Configuration
+
+| Name | Type | Required | Description |
+| ---- |:----:|:--------:| ----------- |
+| retryPolicy| [HttpClientRetryPolicy](#http-client-retry-policy) | `no` | The retry policy that applies by default to all subscriptions managed by the broker. |
+
+## Http Client Retry Policy
+
+| Name | Type | Required | Description |
+| ---- |:----:|:--------:| ----------- |
+| statusCodes | `integer[]` | `no` | A list containing the http status codes the retry policy applies to.<br>If not set, the policy will apply to all non-success (200-300) status codes. |
+| circuitBreaker | [CircuitBreakerPolicy](#circuit-breaker-policy) | `no` | An object that configures the client's circuit breaker, if any. |
+
+## Circuit Breaker Policy
+
+| Name | Type | Required | Description |
+| ---- |:----:|:--------:| ----------- |
+| breakAfter | `integer` | `yes` | The maximum attempts after which to break the circuit. |
+| breakDuration | `string` | `yes` | The ISO8601 formatted duration during while the circuit remains broken. |
+
+## Cloud Event Stream Status
+
+| Name | Type | Required | Description |
+| ---- |:----:|:--------:| ----------- |
+| ackedOffset | `ulong` | `no` | The acked offset in the cloud event stream starting from which to receive events. |
+| fault | [ProblemDetails](#problem-details) | `no` | An object that describes the last fault that occured while streaming events to subscribers.<br> Streaming is interrupted when fault is set, requiring a user to manually resume streaming. |
+
+## Problem Details
+
+| Name | Type | Required | Description |
+| ---- |:----:|:--------:| ----------- |
+| type | `uri` | `yes` | An uri that reference the type of the described problem. |
+| title | `string` | `yes` | A short, human-readable summary of the problem type.<br>It SHOULD NOT change from occurrence to occurrence of the problem, except for purposes of localization. |
+| status | `integer` | `yes` | The status code produced by the described problem. |
+| detail | `string` | `no` | A human-readable explanation specific to this occurrence of the problem. |
+| instance | `uri` | `no` | A reference that identifies the specific occurrence of the problem.<br>It may or may not yield further information if dereferenced. |
+| errors | `object[]` | `no` | An optional collection containing error messages mapped per error code. |
+
+## Partition Reference
+
+| Name | Type | Required | Description |
+| ---- |:----:|:--------:| ----------- |
+| type | `string` | `yes` | The referenced stream partition's type.<br>Supported values are:<br>`by-source`: the partition by cloud event source (context attribute)<br>`by-type`: the partition by cloud event type (context attribute)<br>`by-subject`: partition by subject (context attribute)<br>`by-correlation-id`: the partition by `$correlationId` metadata<br>`by-causation-id`: the partition by `$causationId` metadata |
+| id | `string` | `yes` | The id of the referenced stream partition. |
+
+## Cloud Event Filter
+
+| Name | Type | Required | Description |
+| ---- |:----:|:--------:| ----------- |
+| type | `string` | `yes` | The filter's type.<br>Supported values are:<br>`attributes`: specifies a context attributes based filter<br>`expression`: specifies an expression-based filter |
+| attributes | `object` | `depends` | A key/value mapping of the context attributes by which to filter consumed cloud events.<br>Required if 'type' has been set to `attributes`, otherwise ignored.<br>Values support regular and runtime expressions.<br>If no value has been supplied for a given key, it will match cloud events that define said attribute, no matter its value. |
+| expression | `string` | `depends` | The runtime expression based condition to evaluate consumed cloud events against.<br>Required if 'type' has been set to `expression`. |
+
+## Cloud Event Mutation
+
+| Name | Type | Required | Description |
+| ---- |:----:|:--------:| ----------- |
+| type | `string` | `yes` | The mutation strategy to use.<br>Supported values are:<br>`expression`: an expression-based mutation<br>`webhook`: a webhook-based mutation |
+| expression| `string` | `depends` | The runtime expression string or object used to mutate consumed cloud events.<br>Required if `type` has been set to `expression`. |
+| webhook | [Webhook](#webhook)| `yes` | An object used to configure the webhook request to perform in order to mutate the cloud event.<br>Required if `type` has been set to `webhook`. |
+
+## Webhook
+
+| Name | Type | Required | Description |
+| ---- |:----:|:--------:| ----------- |
+| serviceUri | `uri` | `yes` | The address of the service to post back to. |
+
+## Cloud Event Stream
+
+| Name | Type | Required | Description |
+| ---- |:----:|:--------:| ----------- |
+| offset | `long` | `no` | The desired offset in the cloud event stream starting from which to receive events.<br>`0`: start of the stream<br>`-1`: the end of stream.<br>Defaults to `-1`. |
+
+## Subscriber
+
+| Name | Type | Required | Description |
+| ---- |:----:|:--------:| ----------- |
+| uri | `uri` | `yes` | The address of the dispatch consumed cloud events to. |
+| rateLimit | `double` | `no` | The maximum amount of events, if any, that can be dispatched per second to the subscriber. |
+| retryPolicy | [HttpClientRetryPolicy](#http-client-retry-policy) | `no` | The retry policy to use when dispatching cloud events to the subscriber.<br>If not set, will fallback to the broker's default retry policy. |
+
