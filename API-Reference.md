@@ -173,6 +173,7 @@ Describes and configures a cloud event broker, which is a service that manages s
 | Name | Type | Required | Description |
 | ---- |:----:|:--------:| ----------- |
 | dispatch | [BrokerDispatchConfiguration](#broker-dispatch-configuration) | `no` | An object used to configure the way the broker should dispatch cloud events. |
+| selector | `map[string, string]` | `no` | A key/value mapping of the labels to select subscriptions by.<br>If not set, the broker will attempt to pick up all inactive subscriptions. |
 | service | [ServiceConfiguration](#service-configuration) | `no` | An object used to configure the broker service, if any. |
 
 ### Status
@@ -350,6 +351,7 @@ Describes a cloud event subscription, managed by the broker(s) it has been picke
 | Name | Type | Required | Description |
 | ---- |:----:|:--------:| ----------- |
 | retryPolicy| [HttpClientRetryPolicy](#http-client-retry-policy) | `no` | The retry policy that applies by default to all subscriptions managed by the broker. |
+| sequencing | [CloudEventSequencingConfiguration](#cloud-event-sequencing-configuration) | `no` | An object used to configure the way the configured broker should sequence cloud events dispatched to consumers. |
 
 ## Http Client Retry Policy
 
@@ -357,6 +359,15 @@ Describes a cloud event subscription, managed by the broker(s) it has been picke
 | ---- |:----:|:--------:| ----------- |
 | statusCodes | `integer[]` | `no` | A list containing the http status codes the retry policy applies to.<br>If not set, the policy will apply to all non-success (200-300) status codes. |
 | circuitBreaker | [CircuitBreakerPolicy](#circuit-breaker-policy) | `no` | An object that configures the client's circuit breaker, if any. |
+
+## Cloud Event Sequencing Configuration
+
+| Name | Type | Required | Description |
+| ---- |:----:|:--------:| ----------- |
+| strategy| `string` | `yes` | The sequencing strategy to use.<br>Supported values are:<br>`none`: events should not be sequenced by CloudStreams<br>`attribute`: events should be sequenced by CloudStreams using the specified context attribute |
+| attributeName | `string` | `depends` | The name of the context attribute to store the CloudStreams sequence into.<br>Required if `strategy` has been set to `attribute`. |
+| attributeConflictResolution | `string` | `depends` | The way to handle conflicts with existing attributes.<br>Supported values are:<br>`overwrite`: the value of the existing attribute should be overwriten<br>`fallback`: the value be writen to a fallback attribute when the target attribute exists<br>Required if `strategy` has been set to `attribute`. |
+| fallbackAttributeName | `string` | `depends` | The name of the context attribute to fallback to when the attribute specified by `attributeName` already exists.<br>Required if `strategy` has been set to `attribute` and `attributeConflictResolution` has been set to `fallback`. |
 
 ## Circuit Breaker Policy
 
