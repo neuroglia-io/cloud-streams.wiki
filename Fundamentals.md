@@ -7,7 +7,7 @@ CloudStreams ingests and dispatches [CloudEvents](https://github.com/cloudevents
 To publish [CloudEvents](https://github.com/cloudevents/spec/) to CloudStreams, perform a valid [CloudEvent](https://github.com/cloudevents/spec/) `HTTP` `POST` request to a CloudStreams Gateway's ingestion endpoint, typically located at `/api/gateway/v1/cloud-events/pub`.
 
 <details>
-  <summary>Sample: Sending a CloudEvent to CloudStreams</summary>
+  <summary><u>Sample: Sending a CloudEvent to CloudStreams</u></summary>
 
 ```bash
 curl -XPOST -H "Content-type: application/cloudevents+json" -d '{
@@ -49,20 +49,161 @@ CloudStreams partitions ingested cloud events into up to 5 different partition t
 
 Partitions are identified by a `type` (ex: `by-source`) and by an `id`, which is the value of the attribute or metadata the [CloudEvents](https://github.com/cloudevents/spec/) have been seggregated by (ex: `https://my-fake-event-source.com`).
 
+### Example
+
+Given the following hypothetical [CloudEvents](https://github.com/cloudevents/spec/):
+
+```yaml
+id: '1'
+source: https://cloud-streams.io
+type: io.cloud-streams
+specversion: '1.1'
+datacontenttype: application/json
+subject: foo
+data:
+  foo: bar
+---
+id: '2'
+source: https://test.cloud-streams.io
+type: io.cloud-streams
+specversion: '1.1'
+datacontenttype: application/json
+subject: foo
+data:
+  foo: bar
+---
+id: '3'
+source: https://cloud-streams.io
+type: io.cloud-streams.test
+specversion: '1.1'
+datacontenttype: application/json
+subject: foo
+data:
+  foo: bar
+---
+id: '4'
+source: https://cloud-streams.io
+type: io.cloud-streams
+specversion: '1.1'
+datacontenttype: application/json
+subject: bar
+data:
+  foo: bar
+```
+
+And given they were published to a running Gateway, CloudStreams would store them in a single [CloudEvents](https://github.com/cloudevents/spec/) stream and would then create the following new partitions:
+
+- A partition of type `by-source` with id `https://cloud-streams.io`, referencing events `1`, `3` and `4`
+- A partition of type `by-source` with id `https://test.cloud-streams.io`, referencing event `2`
+
+- A partition of type `by-type` with id `io.cloud-streams`, referencing events  `1`, `2` and `4`
+- A partition of type `by-type` with id `io.cloud-streams.test`, referencing event  `3`
+
+- A partition of type `by-subject` with id `foo`, referencing events  `1`, `2` and `3`
+- A partition of type `by-subject` with id `bar`, referencing event `4`
+
 ## Subscriptions
 
-To subscribe to cloud events ingested by CloudStreams, you need to create a new `subscription` resource using the `API Server` or the `Dashboard`.
+A CloudStreams `Subscription` is a powerful resource that empowers users to configure the dispatch of Cloud Events to consumers in a flexible and efficient manner. With a CloudStreams subscription, users can define precisely how they want to handle and process incoming events, tailoring the consumption experience to their specific requirements.
 
+### Partitioning
+One of the key features of a CloudStreams subscription is the ability to partition events. Users can choose to consume only the events belonging to a specific partition. This partition-based consumption ensures that consumers receive relevant events based on specific attributes like source, type, subject, correlation ID, or causation ID. 
 
-The following represents the `subscription` resource used to subscribe to all cloud events ingested by CloudStreams, and to dispatch them, at a rate of 1 event every 4 seconds, to an hypothetical `webhook.site` consumer:
+By filtering events based on partitions, users can optimize their event-driven applications to focus on the data that matters most.
+
+<details>
+  <summary><u>Sample: Subscribing to a specific partition</u></summary>
 
 ```yaml
 apiVersion: cloud-streams.io/v1
 kind: Subscription
 metadata:
-  name: subscription-1
+  name: by-cloudstreams-source
 spec:
+  partition:
+    type: by-source
+    id: https://cloud-streams.io
   subscriber:
-    uri: https://webhook.site/...
-    rateLimit: 0.25
+    uri: https://my-subscriber.com
 ```
+
+*The above subscription is configured to dispatch only [CloudEvents](https://github.com/cloudevents/spec/) that have their `source` context attribute set to `https://cloud-streams.io`*
+
+</details>
+
+*Note that a subscriber that does not define a partition will be dispatched all ingested cloud [CloudEvents](https://github.com/cloudevents/spec/), thus possible its hindering performances.*
+
+### Filtering
+A CloudStreams subscription also allows users to apply filters to the events within a given partition. These filters act as criteria for selecting specific events that meet defined conditions. 
+
+By fine-tuning the event filtering process, users can ensure that only relevant events are dispatched to the consumers, reducing unnecessary processing overhead and maximizing the efficiency of their event processing pipeline.
+
+<details>
+  <summary><u>Sample: Subscribing to all events then filtering them based on complex rules</u></summary>
+
+```yaml
+apiVersion: cloud-streams.io/v1
+kind: Subscription
+metadata:
+  name: by-cloudstreams-source
+spec:
+  filter:
+    type: attribute
+    attributes:
+      foo: '(.*)bar' #filter supports regular expression, as opposed to partition
+  subscriber:
+    uri: https://my-subscriber.com
+```
+
+*The above subscription is configured to consume all [CloudEvents](https://github.com/cloudevents/spec/) that have a `foo` context attribute with a value that contains `bar`.*
+
+</details>
+
+### Mutation
+CloudStreams provides the flexibility of mutating the consumed events. Users can modify event data or metadata according to their business needs before dispatching them to consumers. 
+
+Event mutation allows for data enrichment, normalization, or any other custom transformations, enabling consumers to work with events in a format that best suits their downstream applications.
+
+<details>
+  <summary><u>Sample: Subscribing all events and mutating them thanks to a runtime expression</u></summary>
+
+```yaml
+apiVersion: cloud-streams.io/v1
+kind: Subscription
+metadata:
+  name: by-cloudstreams-source
+spec:
+  mutation:
+    type: expression
+    expression: '${ . + { "bar": "baz" } }'
+  subscriber:
+    uri: https://my-subscriber.com
+```
+
+*The above subscription is configured to consume all [CloudEvents](https://github.com/cloudevents/spec/) and to mutate them by appending a new `bar` context attribute before dispatch.*
+
+</details>
+
+### Streaming
+The streaming capability of CloudStreams subscriptions enables the replaying of events from a given offset in the event stream or partition. This functionality is invaluable for scenarios where consumers need to reprocess events or replay events for debugging, auditing, or recovery purposes. The ability to stream events from a specific point in time ensures resilience and the ability to revisit past events as needed.
+
+<details>
+  <summary><u>Sample: Subscribing all events and mutating them thanks to a runtime expression</u></summary>
+
+```yaml
+apiVersion: cloud-streams.io/v1
+kind: Subscription
+metadata:
+  name: by-cloudstreams-source
+spec:
+  stream:
+    offset: 0
+  subscriber:
+    uri: https://my-subscriber.com
+```
+
+*The above subscription is configured to consume all [CloudEvents](https://github.com/cloudevents/spec/) starting with the first ever received.*
+
+</details>
+
+*Note that a subscriber that does not define a stream will be dispatched ingested cloud [CloudEvents](https://github.com/cloudevents/spec/) as they arrive.*
