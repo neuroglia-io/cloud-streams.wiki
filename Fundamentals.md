@@ -1,3 +1,15 @@
+## Resources
+
+CloudStreams resources are [resource-oriented architecture (ROA)](https://en.wikipedia.org/wiki/Resource-oriented_architecture) data structures that describe the main components of the solution.
+
+Similar to Kubernetes Custom Resources, CloudStreams resources enable users to introduce custom configurations and behaviors into the CloudStreams ecosystem without modifying the core system.
+
+These custom resources serve as blueprints for different aspects of the CloudStreams application, allowing users to specify how events should be handled, processed, and routed within the system. Each CloudStreams resource represents a specific concept or functionality that can be tailored to fit the exact requirements of the user's event-driven architecture.
+
+CloudStreams resources are designed to be declarative, meaning users describe the desired state of their event processing infrastructure, and CloudStreams handles the underlying implementation details to achieve that state. This abstraction allows users to focus on defining the higher-level functionalities they need, freeing them from managing the low-level complexities.
+
+CloudStreams leverages the robust capabilities of [Hylo](https://github.com/neuroglia-io/hylo) to persist and manage resources effectively. Hylo provides essential abstractions based on the principles of [Resource-Oriented Architecture (ROA)](https://en.wikipedia.org/wiki/Resource-oriented_architecture), enabling seamless interactions with the underlying database, which can be easily interchangeable based on the user's preferences. This integration with Hylo ensures a flexible and efficient approach to resource storage and management within the CloudStreams ecosystem.
+
 ## Cloud Events
 
 A [CloudEvent](https://github.com/cloudevents/spec/) is a standardized format for representing events in cloud environments. It serves as a common data structure that encapsulates information about an event, such as its type, source, data, and other metadata. The adoption of [CloudEvents](https://github.com/cloudevents/spec/) fosters interoperability among various cloud services and systems, enabling seamless event exchange and integration.
