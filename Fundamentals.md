@@ -206,4 +206,4 @@ spec:
 
 </details>
 
-*Note that a subscriber that does not define a stream will be dispatched ingested cloud [CloudEvents](https://github.com/cloudevents/spec/) as they arrive.*
+*Note that a subscriber that does not define a stream will be dispatched ingested cloud [CloudEvents](https://github.com/cloudevents/spec/) as they arrive on CloudStreams.*
