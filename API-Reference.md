@@ -1,439 +1,139 @@
-# Resources
+Gateways serve the APIs of Cloud Streams: on their public endpoint, ingestion and acknowledgements, and on their management endpoint, everything else (see [Exposure](Security#exposure)).
 
-## Gateway
+| API | Path | Endpoint |
+|---|---|---|
+| Ingestion | `POST /api/events/pub` (see [Ingestion](Ingestion)) | public |
+| Acknowledgements | `POST /api/resources/v1/namespaces/{namespace}/subscriptions/{name}/ack` and `.../nack` (see [Deferred acknowledgement](Delivery#deferred-acknowledgement)) | public |
+| Resources | `/api/resources/v1/namespaces/{namespace}/{gateways,brokers,subscriptions,sinks,feeds}`, and `/api/resources/v1/{namespaces,schemas}` | management |
+| Subscription operations | `POST .../subscriptions/{name}/suspend`, `resume`, `replay`, `skip`, `redeliver`, and `.../dead-letters` (see [Delivery](Delivery)) | management |
+| Cloud events | `/api/resources/v1/namespaces/{namespace}/cloudevents/...`: `stream`, `stream/read`, `stream/activity`, `search`, `trace` and `partitions/{type}`, and `/api/resources/v1/cloudevents/...` for the whole stream (see [Operations](Operations#working-with-events)) | management |
+| AsyncAPI | `GET /api/resources/v1/namespaces/{namespace}/asyncapi` (see [AsyncAPI](#asyncapi)) | management |
+| Real-time hubs | `/api/ws/resources/watch` and `/api/ws/events`, over SignalR | management |
+| MCP | `/mcp` (see [MCP](#mcp)) | management |
+| CloudEvents Subscriptions API | `/api/cloudevents/v1/subscriptions` (see [below](#cloudevents-subscriptions-api)) | management |
 
-Describes and configures a cloud event gateway, which is a service reponsible for authorizing, validating and persisting inbound events.
+- **OpenAPI:** the gateway serves the OpenAPI document of its API at `/api/v1/doc/oas.json`, and Swagger UI at `/api/doc`.
+- **Client:** the `CloudStreams.Core.Api.Client` NuGet package is a typed .NET client of the management API.
+- **Kubernetes:** in Kubernetes mode, resources are also custom resources, managed with `kubectl`, and the operations above are subresources of an aggregated API, which the `kubectl cloud-streams` plugin calls (see [Kubernetes](Kubernetes)).
+- **Errors:** failures are described with [problem details](https://www.rfc-editor.org/rfc/rfc9457), whose `type` identifies the problem, e.g. `https://cloud-streams.io/problems/not-found` for a path that serves nothing.
+- **Upgrading:** paths that changed between major versions are listed in [UPGRADING.md](https://github.com/neuroglia-io/cloud-streams/blob/main/UPGRADING.md).
 
-| Name | Type | Required | Description |
-| ---- |:----:|:--------:| ----------- |
-| metadata | [ResourceMetadata](#resource-metadata) | `yes` | Describes the gateway. |
-| spec | [GatewaySpec](#spec) | `yes` | The desired state of the gateway. |
-| status | [GatewayStatus](#status) | `no` | The actual status of the gateway. |
 
-### Spec
 
-| Name | Type | Required | Description |
-| ---- |:----:|:--------:| ----------- |
-| authorization | [CloudEventAuthorizationPolicy](#cloud-event-authorization-policy) | `no` | The authorization policy that applies to cloud events of any source. |
-| validation | [CloudEventValidationPolicy](#cloud-event-validation-policy) | `no` | The validation policy that applies to cloud events of any source. |
-| sources | [CloudEventSourceDefinition[]](#cloud-event-source-definition) | `no` | The configuration that applies to specific cloud event sources. |
-| events | [CloudEventIngestionConfiguration[]](#cloud-event-ingestion-configuration) | `no` | A list containing event-specific ingestion configurations. |
-| service | [ServiceConfiguration](#service-configuration) | `no` | An object used to configure the gateway service, if any. |
+## MCP
 
-### Status
+The gateway and the API serve a [Model Context Protocol](https://modelcontextprotocol.io) endpoint at `/mcp`, over the Streamable HTTP transport, so that agents can inspect and operate Cloud Streams. It requires the reader role, and the tools that change something require the operator role, as the endpoints they mirror do. The endpoint is stateless, so it needs no session affinity behind several replicas.
 
-| Name | Type | Required | Description |
-| ---- |:----:|:--------:| ----------- |
-| healthStatus| `string` | `no` | The gateway's health status. |
-| lastHealthCheckAt | `dateTimeOffset` | `no` | The date and time at which the last gateway health check has been performed. | 
+| Tool | Does | Role |
+|---|---|---|
+| `GetStreamMetadata`, `GetPartitionMetadata` | gets the metadata of the stream, or of a partition | reader |
+| `ListPartitions` | lists the ids of the partitions of a type, page by page | reader |
+| `ReadStream` | reads events from the stream, or from a partition | reader |
+| `ListSubscriptions` | lists the subscriptions, with their phase, lag, subscriber state and fault | reader |
+| `GetSubscription` | gets a subscription, with its spec and status | reader |
+| `ListDeadLetters` | lists the events a subscription failed to deliver | reader |
+| `SuspendSubscription`, `ResumeSubscription` | suspends or resumes a subscription | operator |
+| `ReplaySubscription` | replays a subscription, from the start of the stream or from a point in time | operator |
+| `SkipSubscriptionEvent` | skips the event that faulted a subscription | operator |
+| `PublishEvent` | publishes an event, e.g. to test a subscription, through the gateway's admission pipeline. Gateways only | operator |
 
-### Samples
+## CloudEvents Subscriptions API
 
-<details>
-  <summary>JSON</summary>
+Cloud Streams implements the [CloudEvents Subscriptions API](https://github.com/cloudevents/spec/blob/main/subscriptions/spec.md) on top of its subscriptions, at `/api/cloudevents/v1/subscriptions`. The specification's HTTP binding is yet to be defined, so:
 
-```json
-{
-  "apiVersion": "cloud-streams.io/v1",
-  "kind": "Broker",
-  "metadata": {
-    "name": "broker",
-    "creationTimestamp": "2023-07-28T10:07:33.3367152+00:00",
-    "generation": 1,
-    "resourceVersion": "D6B40743"
-  },
-  "spec": {
-    "authorization": {
-      "decisionStrategy": "consensus",
-      "rules": [
-        {
-          "type": "attribute",
-          "effect": "authorize",
-          "attributeName": "source",
-          "attributeValue": "https:\\/\\/(.*).cloud-streams.io\\/(.*)"
-        }
-      ]
-    },
-    "validation": {
-      "skip": false,
-      "validationStrategy": "fail",
-      "dataSchema": {
-        "required": true,
-        "autoGenerate": false
-      }
-    },
-    "sources": [
-      {
-        "uri": "https://cloud-streams.io/",
-        "validation": {
-          "skip": true
-        }
-      }
-    ],
-    "events": [
-      {
-        "source": "https:\\/\\/(.*).cloud-streams.io\\/(.*)",
-        "type": ".*",
-        "metadata": {
-          "properties": [
-            {
-              "name": "$correlationId",
-              "strategy": "attribute",
-              "attribute": {
-                "name": "subject"
-              }
-            },
-            {
-              "name": "$causationId",
-              "strategy": "expression",
-              "expression": "${ .data.causedById }"
-            }
-          ]
-        }
-      }
-    ],
-    "service": {
-      "uri": "gateway.cloud-streams",
-      "healthChecks": {
-        "request": {
-          "method": "GET",
-          "path": "/healthz"
-        }
-      },
-      "interval": "PT15S"
-    }
-  }
-}
-```
-</details>
+| Request | Does | Answers |
+|---|---|---|
+| `POST /api/cloudevents/v1/subscriptions` | creates a subscription, whose id the server assigns | `201 Created`, with its `Location` |
+| `GET /api/cloudevents/v1/subscriptions` | lists the subscriptions, including those created otherwise | `200 OK` |
+| `GET /api/cloudevents/v1/subscriptions/{id}` | gets a subscription | `200 OK`, or `404 Not Found` |
+| `PUT /api/cloudevents/v1/subscriptions/{id}` | updates a subscription. It doesn't create missing ones | `200 OK`, or `404 Not Found` |
+| `DELETE /api/cloudevents/v1/subscriptions/{id}` | deletes a subscription | `200 OK` with the deleted subscription, or `404 Not Found` |
 
-<details>
-  <summary>YAML</summary>
-
-```yaml
-apiVersion: cloud-streams.io/v1
-kind: Broker
-metadata:
-  name: broker
-  creationTimestamp: '2023-07-28T10:07:33.3367152+00:00'
-  generation: 1
-  resourceVersion: D6B40743
-spec:
-  authorization:
-    decisionStrategy: consensus
-    rules:
-    - type: attribute
-      effect: authorize
-      attributeName: source
-      attributeValue: https:\/\/(.*).cloud-streams.io\/(.*)
-  validation:
-    skip: false
-    validationStrategy: fail
-    dataSchema:
-      required: true
-      autoGenerate: false
-  sources:
-  - uri: https://cloud-streams.io/
-    validation:
-      skip: true
-  events:
-  - source: https:\/\/(.*).cloud-streams.io\/(.*)
-    type: .*
-    metadata:
-      properties:
-        - name: $correlationId
-          strategy: attribute
-          attribute:
-            name: subject
-        - name: $causationId
-          strategy: expression
-          expression: '${ .data.causedById }'
-  service:
-    uri: gateway.cloud-streams
-    healthChecks:
-      request:
-        method: GET
-        path: /healthz
-    interval: PT15S
-```
-</details>
-
-## Broker
-
-Describes and configures a cloud event broker, which is a service that manages subscriptions and streams, filters, mutates and dispatches cloud events to subscribers.
-
-| Name | Type | Required | Description |
-| ---- |:----:|:--------:| ----------- |
-| metadata | [ResourceMetadata](#resource-metadata) | `yes` | Describes the gateway. |
-| spec | [BrokerSpec](#spec-1) | `yes` | The desired state of the gateway. |
-| status | [BrokerStatus](#status-1) | `no` | The actual status of the gateway. |
-
-### Spec
-
-| Name | Type | Required | Description |
-| ---- |:----:|:--------:| ----------- |
-| dispatch | [BrokerDispatchConfiguration](#broker-dispatch-configuration) | `no` | An object used to configure the way the broker should dispatch cloud events. |
-| selector | `map[string, string]` | `no` | A key/value mapping of the labels to select subscriptions by.<br>If not set, the broker will attempt to pick up all inactive subscriptions. |
-| service | [ServiceConfiguration](#service-configuration) | `no` | An object used to configure the broker service, if any. |
-
-### Status
-
-| Name | Type | Required | Description |
-| ---- |:----:|:--------:| ----------- |
-| healthStatus| `string` | `no` | The broker health status. |
-| lastHealthCheckAt | `dateTimeOffset` | `no` | The date and time at which the last broker health check has been performed. |
-| observedGeneration | `ulong` | `no` | The observed generation of the broker's spec the status describes. Divergence between resource and observed generation values should be handled during a reconciliation loop. |
-| stream | [CloudEventStreamStatus](#cloud-event-stream-status) | `no` | An object used to describe the status of the broker's cloud event stream. |
-
-### Samples
-
-<details>
-  <summary>JSON</summary>
+Reading requires the reader role, and writing the admin role. Errors are problem details.
 
 ```json
 {
-
+  "source": "https://github.com/cloudevents",
+  "filters": [
+    { "any": [ { "exact": { "type": "com.github.push" } }, { "prefix": { "type": "com.github.pull_request" } } ] },
+    { "not": { "suffix": { "subject": "/spec" } } }
+  ],
+  "sink": "https://subscriber.example.com/events",
+  "protocol": "HTTP"
 }
 ```
-</details>
 
-## Subscription
+**How a subscription maps onto Cloud Streams:**
+- **Sink:** the `sink` is the subscriber.
+- **Filters:** `source`, `types` and `filters` are compiled into the subscription's filter:
+  - `exact`, `prefix` and `suffix` expressions on different attributes become attribute filters;
+  - anything that uses `all`, `any`, `not` or `sql` otherwise becomes a CloudEvents SQL filter, e.g. `(type = 'com.github.push') AND (NOT ((EXISTS subject AND subject LIKE '%/spec')))`;
+  - matches are case-sensitive, and an event that doesn't define an attribute doesn't match it: matches on optional attributes are guarded by `EXISTS`, so that `not` keeps that meaning;
+  - a filter that CloudEvents SQL can't address, on an attribute whose name isn't made of lower-case letters and digits, or with a value that contains a backslash, becomes a runtime expression, as before. It can't be combined with the `sql` dialect.
+- **Offset:** the subscription tracks an offset, starting at the end of the stream, which `config.offset` can override.
+- **Round trips:** the subscription as submitted is kept in the `cloudevents.io/subscription` annotation, and returned as is. Subscriptions created otherwise are described as well as they can be: a partition by source or type becomes `source` or `types`, attribute filters that are anchored literals become `exact`, `prefix` or `suffix` filters, and CloudEvents SQL filters become `sql` filters. Other filters are left out.
 
-Describes a cloud event subscription, managed by the broker(s) it has been picked up by.
+**Refused with `400 Bad Request`:**
+- any `protocol` other than `HTTP`;
+- `sinkcredential`;
+- the `headers` protocol setting, and any `method` other than `POST`;
+- configuration keys other than `offset`;
+- a `sql` filter that isn't a valid CloudEvents SQL filter.
 
-| Name | Type | Required | Description |
-| ---- |:----:|:--------:| ----------- |
-| metadata | [ResourceMetadata](#resource-metadata) | `yes` | Describes the subscription. |
-| spec | [SubscriptionSpec](#spec-2) | `yes` | The desired state of the subscription. |
-| status | [SubscriptionStatus](#status-2) | `no` | The actual status of the subscription. |
+## AsyncAPI
 
-### Spec
+The gateways and the subscriptions of a namespace are described by an [AsyncAPI 3.0](https://www.asyncapi.com/docs/reference/specification/v3.0.0) document, which tells what can be published, with the schemas of the data, and to whom it is delivered:
 
-| Name | Type | Required | Description |
-| ---- |:----:|:--------:| ----------- |
-| partition | [PartitionReference](#partition-reference) | `no` | An object used to reference the partition to subscribe to, if any.<br>If none has been set, the subscription receives all cloud events, regardless of their source, type or subject. |
-| filter | [CloudEventFilter](#cloud-event-filter) | `no` | An object used to configure how to filter consumed cloud events.<br>Prefer using `partition` whenever possible to reduce processing time for related brokers. |
-| mutation | [CloudEventMutation](#cloud-event-mutation) | `no` | An object used to configure how to mutate consumed cloud events. |
-| stream | [CloudEventStream](#cloud-event-stream) | `no` | An object used to configure the subscription's cloud event stream. |
-| subscriber | [Subscriber](#subscriber) | `yes` | An object used to configure the service to dispatch cloud events consumed by the subscription. |
-### Status
-
-| Name | Type | Required | Description |
-| ---- |:----:|:--------:| ----------- |
-| phase | `string` | `yes` | The status phase of the described subscription.<br>Possible values are:<br>`inactive`: the subscription is inactive because its broker is inactive, or because the later did not pick it up<br>`active`: the subscription is being monitored by its broker |
-| observedGeneration | `ulong` | `no` | The observed generation of the subscription's spec the status describes.<br>Divergence between resource and observed generation values should be handled during a reconciliation loop. | 
-| stream | [CloudEventStreamStatus](#cloud-event-stream-status) | `no` | An object used to describe the status of the subscription's cloud event stream |
-
-### Samples
-
-<details>
-  <summary>JSON</summary>
-
-```json
-{
-
-}
 ```
-</details>
+GET /api/resources/v1/namespaces/{namespace}/asyncapi              # JSON, or YAML with 'Accept: application/yaml' or '?format=yaml'
+GET /api/resources/v1/namespaces/{namespace}/asyncapi?gateway=orders
+```
 
-# Models
+It requires the reader role in the namespace. The dashboard downloads it from the *Gateways* page, `kubectl cloud-streams asyncapi` writes it, and the `GetAsyncApiDocument` MCP tool returns it.
 
-## Resource Metadata
+**What it describes,** from the point of view of the applications that use Cloud Streams:
+- **Servers:** one per gateway, at its public address, which is its ingress host, or the first hostname of its HTTP route. A gateway whose address is unknown, e.g. one Cloud Streams doesn't deploy, gets the placeholder host `gateway.example.com`. Its security schemes are those of its publishers: an API key in a header, a bearer token, or a Standard Webhooks signature, and a bearer token when the cluster's ingestion authentication is enabled.
+- **Messages:** one per entry of the gateway's `spec.events`. Their payload is the cloud event, in the structured content mode, whose `source` and `type` are constants when the patterns match a single value, and regular expressions otherwise. Its `data` is described by the JSON schema the entry binds, the pinned version or the latest one. A schema that isn't registered is said to be missing.
+- **`send` operations:** one per message, which publishers send to the gateway's `/api/events/pub`.
+- **`receive` operations:** one per subscription, on a channel at its subscriber's address, or `sink:{name}`. They list every message of the namespace, which the subscription's partition and filter narrow down: these are described as they are by the `x-cloud-streams-partition` and `x-cloud-streams-filter` extensions, and the delivery mode, and whether deliveries are signed, by `x-cloud-streams-delivery`.
 
-| Name | Type | Required | Description |
-| ---- |:----:|:--------:| ----------- |
-| name | `string` | `yes` | The described resource's name.<br>Must start, end and be composed exlusively of a maximum of 63 alphanumeric characters, with the exception of `-`, `_` and `.`  |
-| namespace | `string` | `no` | The namespace the described resource belongs to.<br>Required in case the described resource has `Namespaced` scope, otherwise ignored. |
-| labels | `object` | `no` | A key/value mappings of the described resource's labels, if any.<br>Label keys and values must follow the DNS label standard as defined in [RFC1123](https://datatracker.ietf.org/doc/html/rfc1123).<br>Label values must start, end and be composed exlusively of a maximum of 63 alphanumeric characters, with the exception of `-`, `_` and `.` |
-| annotations | `object` | `no` | A key/value mappings of the described resource's annotations, if any. |
-| creationTimestamp | `dateTimeOffset` | `no` | The date and time at which the described resource has been created. |
-| generation| `ulong` | `no` | A value that represents the amount of revisions of the described resource's desired state (spec). |
-| resourceVersion | `string` | `no` | A value that represents the version of the resource. Changes everytime any aspect of the described resource changes (including status). |
+**Typed clients** can be generated from it with the [AsyncAPI CLI](https://www.asyncapi.com/tools/cli), e.g. models of the events' data:
 
-## Cloud Event Authorization Policy
+```console
+$ kubectl cloud-streams asyncapi -n tenant-a > asyncapi.yaml
+$ asyncapi generate models typescript asyncapi.yaml -o ./models
+$ asyncapi generate models csharp asyncapi.yaml -o ./Models --namespace Orders.Events
+```
 
-| Name | Type | Required | Description |
-| ---- |:----:|:--------:| ----------- |
-| decisionStrategy | `string` | `yes` | The strategy to use when deciding whether or not the authorization policy applies.<br>Supported values are:<br> `consensus`: a majority of rules should apply for the decision to be taken<br>`minority`: at least one rule should apply for the decision to be taken<br> `unanimous`: all rules should apply for the decision to be taken |
-| rules | [CloudEventAuthorizationRule[]](#cloud-event-authorization-rule) | `yes` | A list containing the rules the policy is made out of. |
+## Resource validation
 
+Subscriptions, brokers and gateways are validated when they are created, replaced or patched, and rejected with `400 Bad Request` if their spec could only fail at runtime. The response names each invalid field, e.g. *"'spec.subscriber.rateLimit' must be greater than '0'"*. The checks cover:
 
-## Cloud Event Authorization Rule
+- **Regular expressions** that don't compile: attribute filters (unless they are runtime expressions), authorization rules, and gateway event patterns.
+- **CloudEvents SQL filters** that don't parse, call a function that doesn't exist, or can't evaluate to a boolean.
+- **URIs:** webhook, acknowledgement callback and service URIs must be absolute HTTP(S) URIs. The endpoints of subscribers, dead-letter services, sinks and feeds may also be the address of another transport, without credentials in it, and their authentication must suit their transport (see [Transports](Transports)).
+- **Retry policies:** a backoff is required, an exponential backoff needs a positive exponent, `maxAttempts` must be positive or `-1`, and `statusCodes` must be HTTP status codes.
+- **Required fields:** a filter's expression, a mutation's expression or webhook, a partition's id, an attribute sequencing strategy's attribute name, a payload rule's maximum size, and the bounds of time-based rules (with `from` not after `to`).
+- **Numbers:** positive rate limits and split-horizon chain lengths, and stream offsets of at least `-1`.
 
-| Name | Type | Required | Description |
-| ---- |:----:|:--------:| ----------- |
-| type | `string` | `yes` | The rule's type.<br>Supported values are:<br>`attribute`: checks on cloud event context attributes<br>`payload`: a policy that performs checks on cloud event payloads<br>`timeOfDay`: a policy that grants or refuses accesss based on the time of day<br>`temporary`: a policy that grants or refuses access over a given period of time |
-| effect | `string` | `yes` | The rule's effect.<br>Supported values are:<br>`authorize`: grant authorization when rule applies<br>`forbid`: forbid authorization when rule applies |
-| from | `DateTimeOffset` | `depends` | The date and time the policy applies from.<br>When type is set to `timeOfDay`, represents the time of the day starting from which the policy applies. The date component is ignored.<br>When type is set to `temporary`, represents the date and time starting from which the policy applies. |
-| to | `DateTimeOffset` | `depends` | The date and time the policy applies until.<br>When type is set to `timeOfDay`, represents the time of the day until  which the policy applies. The date component is ignored.<br>When type is set to `temporary`, represents the date and time until which the policy applies. |
-| attributeName | `string` | `depends` | The name of the required attribute.<br>Required when type is set to `attribute`, otherwise ignored. |
-| attributeValue | `string` | `depends` | The value of the required attribute. Supports regular expressions.<br>Required when type is set to `attribute`, otherwise ignored. |
-| maxSize | `long` | `depends` | The maximum size of incoming cloud events.<br>Required when type is set to `payload`, otherwise ignored. |
+Status updates are never validated, so a broker can still record the state of a subscription that was stored before these checks existed.
 
-## Cloud Event Validation Policy
+`?dryRun=true` on `POST`, `PUT` and `PATCH` validates a resource without saving it, which is how the dashboard's forms check what they are about to save:
+- **Validated:** `200 OK`.
+- **Refused:** `400 Bad Request`, with the errors keyed by the path of each invalid field, e.g. `{ "errors": { "spec.subscriber.endpoint": [ "..." ] } }`.
+- **Creating a resource that already exists:** `409 Conflict`.
 
-| Name | Type | Required | Description |
-| ---- |:----:|:--------:| ----------- |
-| skip | `boolean` | `no` | A boolean indicating whether or not to skip cloud event validation. |
-| validationStrategy | `string` | `yes` | The strategy to use when validating inbound cloud events.<br>Supported values are:<br>`none`: no validation is performed<br>`warn`: validation is performed but errors are treated as warnings<br>`fail`: validation fails on errors |
-| dataSchema | [DataSchemaValidationPolicy](#data-schema-validation-policy) | `no` | An object used to configure the JSON schema based validation of incoming cloud events. | 
+A dry-run creation used to save the resource anyway.
 
-## Data Schema Validation Policy
+`POST api/resources/v1/namespaces/{namespace}/gateways/{name}/test` evaluates a cloud event against a gateway spec that need not be saved, `{ "spec": { ... }, "event": { ... } }`, without storing or counting the event; rate limits and deduplication do not apply. It responds with the `outcome` (`accepted`, `ignored`, `rejected` or `invalid`), the `status` publishers would get, the `reason`, and for an accepted event the attributes it would be stored with and the metadata extracted from it. It requires the Administer policy, and the standalone API, which ingests no events, responds `501 Not Implemented`.
 
-| Name | Type | Required | Description |
-| ---- |:----:|:--------:| ----------- |
-| required | `boolean` | `no` | A boolean indicating whether or not inbound cloud events should define a valid data schema.<br>Defaults to `true`. |
-| autoGenerate | `boolean` | `no` | A boolean indicating whether or not schemas for unknown inbound cloud events for be automatically generated and registered in the application's schema registry. |
+## Concurrent updates
 
-## Cloud Event Source Definition
+Every update of a resource is atomic: it only applies to the state it was computed against, so concurrent writers, such as the broker, the acknowledgement endpoints and the dashboard, never overwrite each other.
 
-| Name | Type | Required | Description |
-| ---- |:----:|:--------:| ----------- |
-| uri | `uri` | `yes` | The uri of the cloud event source to configure. |
-| authorization | [CloudEventAuthorizationPolicy](#cloud-event-authorization-policy) | `no` | The policy to use to authorize cloud events produced by the source. |
-| validation | [CloudEventValidationPolicy](#cloud-event-validation-policy) | `no` | The validation policy that applies to cloud events produced by the source. |
+- A patch that names an expected `resourceVersion` fails with `409 Conflict` if the resource has changed since then. Replacements always expect the version of the resource they carry.
+- A patch that doesn't name one is applied again to the new state if the resource changes while it is being applied.
+- A JSON patch that cannot be applied, for example because a `test` operation fails, fails with `409 Conflict` and changes nothing. It used to be reported as `304 Not Modified`.
 
-## Cloud Event Ingestion Configuration
-
-| Name | Type | Required | Description |
-| ---- |:----:|:--------:| ----------- |
-| source | `string` | `yes` | The source (context attribute) of cloud events to configure the ingestion of.<br>Supports regular expressions. |
-| type | `string` | `yes` | The type (context attribute) of cloud events to configure the ingestion of.<br>Supports regular expressions. |
-| metadata | [CloudEventMetadataResolutionConfiguration](#cloud-event-metadata-resolution-configuration) | `no` | An object used to configure the way the metadata of ingested cloud events should be resolved. |
-
-## Cloud Event Metadata Resolution Configuration
-
-| Name | Type | Required | Description |
-| ---- |:----:|:--------:| ----------- |
-| properties | [CloudEventMetadataPropertyResolver[]](#cloud-event-metadata-property-resolver) | `no` | A list containing the configuration of the resolution of a cloud event's metadata properties. |
-
-## Cloud Event Metadata Property Resolver
-
-| Name | Type | Required | Description |
-| ---- |:----:|:--------:| ----------- |
-| name | `string` | `yes` | The name of the cloud event metadata property to resolve.<br>Metadata properties used to partition events:<br>`$correlationId`: an identifier used to correlate events. Typically references the aggregate that has produced the event.<br>`$causationId`: a value used to identify the causation of a given event. Typically references the cause of an event produced by a given aggregate. |
-| strategy | `string` | `yes` | The strategy to use to resolve the cloud event's metadata property.<br>Supported values are:<br>`attribute`: the metadata property is extracted from a context attribute<br>`expression`: the metadata property is extracted by evaluating a runtime expression against the event |
-| attribute | [CloudEventAttributeFilter](#cloud-event-attribute-filter) | `depends` | An object used to configure the cloud event context attribute to extract the metadata property from.<br>Required if strategy has been set to `attribute`. |
-| expression | `string` | `depends` | A runtime expression used to resolve the cloud event metadata property.<br>Required if strategy has been set to `expression`. |
-
-## Cloud Event Attribute Filter
-
-| Name | Type | Required | Description |
-| ---- |:----:|:--------:| ----------- |
-| name | `string` | `yes` | The name of the cloud event context attribute to filter. |
-| value | `string` | `no` | The value of the cloud event context attribute to filter.<br>Not setting any value configures the filter to only check if cloud events defined the attribute, no matter its value. |
-
-## Service Configuration
-
-| Name | Type | Required | Description |
-| ---- |:----:|:--------:| ----------- |
-| uri | `uri` | `yes` | The base uri of the configured service. |
-| healthChecks | [ServiceHealthCheckConfiguration](#service-health-check-configuration) | `no` | An object used to configure the service's health checks, if any. |
-
-## Service Health Check Configuration
-
-| Name | Type | Required | Description |
-| ---- |:----:|:--------:| ----------- |
-| request | [HttpRequestConfiguration](#http-request-configuration) | `yes` | An object used to configure the HTTP-based health check request. |
-| interval | `string` | `no` | The ISO8601 formatted amount of time to wait between every health check request. |
-
-## Http Request Configuration
-
-| Name | Type | Required | Description |
-| ---- |:----:|:--------:| ----------- |
-| method | `string` | `yes` | The method of the HTTP request to perform (ex: `GET`, `POST`, `PATCH`, `PUT`, `DELETE`, etc.). |
-| path | `string` | `yes` | The path of the HTTP request to perform. |
-| headers | `object` | `no` | The headers of the HTTP request to perform, if any. |
-| body | `object` | `no` | The request's body, if any. |
-
-## Broker Dispatch Configuration
-
-| Name | Type | Required | Description |
-| ---- |:----:|:--------:| ----------- |
-| retryPolicy| [HttpClientRetryPolicy](#http-client-retry-policy) | `no` | The retry policy that applies by default to all subscriptions managed by the broker. |
-| sequencing | [CloudEventSequencingConfiguration](#cloud-event-sequencing-configuration) | `no` | An object used to configure the way the configured broker should sequence cloud events dispatched to consumers. |
-
-## Http Client Retry Policy
-
-| Name | Type | Required | Description |
-| ---- |:----:|:--------:| ----------- |
-| statusCodes | `integer[]` | `no` | A list containing the http status codes the retry policy applies to.<br>If not set, the policy will apply to all non-success (200-300) status codes. |
-| circuitBreaker | [CircuitBreakerPolicy](#circuit-breaker-policy) | `no` | An object that configures the client's circuit breaker, if any. |
-
-## Cloud Event Sequencing Configuration
-
-| Name | Type | Required | Description |
-| ---- |:----:|:--------:| ----------- |
-| strategy| `string` | `yes` | The sequencing strategy to use.<br>Supported values are:<br>`none`: events should not be sequenced by CloudStreams<br>`attribute`: events should be sequenced by CloudStreams using the specified context attribute |
-| attributeName | `string` | `depends` | The name of the context attribute to store the CloudStreams sequence into.<br>Required if `strategy` has been set to `attribute`. |
-| attributeConflictResolution | `string` | `depends` | The way to handle conflicts with existing attributes.<br>Supported values are:<br>`overwrite`: the value of the existing attribute should be overwriten<br>`fallback`: the value be writen to a fallback attribute when the target attribute exists<br>Required if `strategy` has been set to `attribute`. |
-| fallbackAttributeName | `string` | `depends` | The name of the context attribute to fallback to when the attribute specified by `attributeName` already exists.<br>Required if `strategy` has been set to `attribute` and `attributeConflictResolution` has been set to `fallback`. |
-
-## Circuit Breaker Policy
-
-| Name | Type | Required | Description |
-| ---- |:----:|:--------:| ----------- |
-| breakAfter | `integer` | `yes` | The maximum attempts after which to break the circuit. |
-| breakDuration | `string` | `yes` | The ISO8601 formatted duration during while the circuit remains broken. |
-
-## Cloud Event Stream Status
-
-| Name | Type | Required | Description |
-| ---- |:----:|:--------:| ----------- |
-| ackedOffset | `ulong` | `no` | The acked offset in the cloud event stream starting from which to receive events. |
-| fault | [ProblemDetails](#problem-details) | `no` | An object that describes the last fault that occured while streaming events to subscribers.<br> Streaming is interrupted when fault is set, requiring a user to manually resume streaming. |
-
-## Problem Details
-
-| Name | Type | Required | Description |
-| ---- |:----:|:--------:| ----------- |
-| type | `uri` | `yes` | An uri that reference the type of the described problem. |
-| title | `string` | `yes` | A short, human-readable summary of the problem type.<br>It SHOULD NOT change from occurrence to occurrence of the problem, except for purposes of localization. |
-| status | `integer` | `yes` | The status code produced by the described problem. |
-| detail | `string` | `no` | A human-readable explanation specific to this occurrence of the problem. |
-| instance | `uri` | `no` | A reference that identifies the specific occurrence of the problem.<br>It may or may not yield further information if dereferenced. |
-| errors | `object[]` | `no` | An optional collection containing error messages mapped per error code. |
-
-## Partition Reference
-
-| Name | Type | Required | Description |
-| ---- |:----:|:--------:| ----------- |
-| type | `string` | `yes` | The referenced stream partition's type.<br>Supported values are:<br>`by-source`: the partition by cloud event source (context attribute)<br>`by-type`: the partition by cloud event type (context attribute)<br>`by-subject`: partition by subject (context attribute)<br>`by-correlation-id`: the partition by `$correlationId` metadata<br>`by-causation-id`: the partition by `$causationId` metadata |
-| id | `string` | `yes` | The id of the referenced stream partition. |
-
-## Cloud Event Filter
-
-| Name | Type | Required | Description |
-| ---- |:----:|:--------:| ----------- |
-| type | `string` | `yes` | The filter's type.<br>Supported values are:<br>`attributes`: specifies a context attributes based filter<br>`expression`: specifies an expression-based filter |
-| attributes | `object` | `depends` | A key/value mapping of the context attributes by which to filter consumed cloud events.<br>Required if 'type' has been set to `attributes`, otherwise ignored.<br>Values support regular and runtime expressions.<br>If no value has been supplied for a given key, it will match cloud events that define said attribute, no matter its value. |
-| expression | `string` | `depends` | The runtime expression based condition to evaluate consumed cloud events against.<br>Required if 'type' has been set to `expression`. |
-
-## Cloud Event Mutation
-
-| Name | Type | Required | Description |
-| ---- |:----:|:--------:| ----------- |
-| type | `string` | `yes` | The mutation strategy to use.<br>Supported values are:<br>`expression`: an expression-based mutation<br>`webhook`: a webhook-based mutation |
-| expression| `string` | `depends` | The runtime expression string or object used to mutate consumed cloud events.<br>Required if `type` has been set to `expression`. |
-| webhook | [Webhook](#webhook)| `yes` | An object used to configure the webhook request to perform in order to mutate the cloud event.<br>Required if `type` has been set to `webhook`. |
-
-## Webhook
-
-| Name | Type | Required | Description |
-| ---- |:----:|:--------:| ----------- |
-| serviceUri | `uri` | `yes` | The address of the service to post back to. |
-
-## Cloud Event Stream
-
-| Name | Type | Required | Description |
-| ---- |:----:|:--------:| ----------- |
-| offset | `long` | `no` | The desired offset in the cloud event stream starting from which to receive events.<br>`0`: start of the stream<br>`-1`: the end of stream.<br>Defaults to `-1`. |
-
-## Subscriber
-
-| Name | Type | Required | Description |
-| ---- |:----:|:--------:| ----------- |
-| uri | `uri` | `yes` | The address of the dispatch consumed cloud events to. |
-| rateLimit | `double` | `no` | The maximum amount of events, if any, that can be dispatched per second to the subscriber. |
-| retryPolicy | [HttpClientRetryPolicy](#http-client-retry-policy) | `no` | The retry policy to use when dispatching cloud events to the subscriber.<br>If not set, will fallback to the broker's default retry policy. |
+The broker patches a subscription's status against the latest version it knows of. On a conflict, it reads the subscription again and applies its change to the current state.
 
